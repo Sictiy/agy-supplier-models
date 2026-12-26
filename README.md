@@ -1,5 +1,19 @@
 # 供应商模型直连
 
+> **Community companion extension for [agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)** — reuses Powertools' custom provider settings (`ai-providers.json`) to expose third-party supplier models inside Antigravity's native model selector, with hybrid multi-model blind review and tool-use subagents. Listed in the upstream README's community extensions section. Independently maintained by [@holoiallo](https://github.com/holoiallo); not an official agy-powertools or Antigravity project.
+>
+> **社区伴生扩展**：为 [agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) 而作，复用其自定义供应商配置（`ai-providers.json`），把第三方供应商模型直连进 Antigravity 原生模型选择列表，支持多模型盲评与子 Agent 工具循环。已被上游 README「社区伴生扩展」收录。本仓库由 [@holoiallo](https://github.com/holoiallo) 独立维护，非 agy-powertools 或 Antigravity 官方项目。MIT licensed.
+
+## Maintenance / 维护
+
+Maintained independently by [@holoiallo](https://github.com/holoiallo), with compatibility updates following agy-powertools and Antigravity changes. Feedback is welcome via [Issues](https://github.com/holoiallo/agy-supplier-models/issues); please include your Antigravity and Powertools versions and reproduction steps. The project has published 5 releases so far, with contributions from external contributors.
+
+由 [@holoiallo](https://github.com/holoiallo) 独立维护，跟随 agy-powertools 与 Antigravity 更新做兼容。欢迎通过 [Issues](https://github.com/holoiallo/agy-supplier-models/issues) 反馈，请附 Antigravity 与 Powertools 版本及复现步骤。本项目已发布 5 个 release，并有外部贡献者参与。
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
 把 Powertools 中已经配置的自定义供应商模型（WorkBuddy、百度搭子等）直接注入 Antigravity 聊天框的原生模型选择列表，并在模型选择面板与右侧统一控制台内提供**混合协作双开关**、**模型健康探测与冷却自动降级**以及 **MCP 第三方子 Agent 工具循环**。
 
 ## 安装
