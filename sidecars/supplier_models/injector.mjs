@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { appendToolRoundToProtocol, compactProtocolToolOutputs } from './agent.mjs'
+import { appendToolRoundToProtocol, appendUserMessageToProtocol, compactProtocolToolOutputs } from './agent.mjs'
 import { createToolExecutor } from './agent_tools.mjs'
 import { defaultHealthStore, recordFailure, recordSuccess } from './health.mjs'
 import { defaultHistoryDir, defaultUiStatePath, loadConversationHistory, loadUiState, saveConversationHistory, saveUiState } from './history_store.mjs'
@@ -219,6 +219,39 @@ function isImagesUnsupportedError(errText) {
 }
 
 export { compactProtocolToolOutputs }
+
+export function appendControlUserMessage(protocol, protocolMessages, text) {
+  const note = String(text || '').trim()
+  if (!note) return protocolMessages
+  const last = protocolMessages[protocolMessages.length - 1]
+  if ((protocol === 'anthropic' || protocol === 'gemini') && last?.role === 'user') {
+    if (protocol === 'gemini' && Array.isArray(last.parts)) {
+      protocolMessages[protocolMessages.length - 1] = {
+        ...last,
+        parts: [...last.parts, { text: `\n\n${note}` }],
+      }
+      return protocolMessages
+    }
+    if (protocol === 'anthropic') {
+      if (Array.isArray(last.content)) {
+        protocolMessages[protocolMessages.length - 1] = {
+          ...last,
+          content: [...last.content, { type: 'text', text: note }],
+        }
+        return protocolMessages
+      }
+      if (typeof last.content === 'string') {
+        protocolMessages[protocolMessages.length - 1] = {
+          ...last,
+          content: last.content ? `${last.content}\n\n${note}` : note,
+        }
+        return protocolMessages
+      }
+    }
+  }
+  appendUserMessageToProtocol(protocol, protocolMessages, note)
+  return protocolMessages
+}
 
 function appendContinuation(protocol, messages, text) {
   const next = 'The answer hit the output limit. Continue the answer from where it stopped without repeating it.'
@@ -834,7 +867,7 @@ export function createSupplierInjector({
         const maxChatToolTurns = resolveMaxChatToolTurns({ payloadMax: payload.maxToolTurns, mixCfg })
         const isUnlimited = maxChatToolTurns === UNLIMITED_CHAT_TOOL_TURNS
         for (let turn = 1; isUnlimited || turn <= maxChatToolTurns; turn++) {
-          if (turn > 1) compactProtocolToolOutputs(provider.protocol, protocolMessages)
+          if (protocolMessages.length > 1) compactProtocolToolOutputs(provider.protocol, protocolMessages)
           let sepAdded = false
           const separateFromPreviousTurn = answer.length > 0 && !continuing
           continuing = false
@@ -856,14 +889,19 @@ export function createSupplierInjector({
           }
 
           let res
+          const turnMessages = retryEmpty
+            ? (() => {
+              const copy = protocolMessages.slice()
+              appendControlUserMessage(provider.protocol, copy, 'The previous stream ended without a response or tool call. Continue from the conversation above.')
+              return copy
+            })()
+            : protocolMessages
           try {
             res = await streamTurnWithTools({
               sessionId: convId,
               ref: provider,
-              messages: protocolMessages,
-              system: retryEmpty
-                ? `${systemPrompt}\n\nThe previous stream ended without a response or tool call. Continue from the conversation above.`
-                : systemPrompt,
+              messages: turnMessages,
+              system: systemPrompt,
               reasoning: effectiveReasoning,
               tools: executor.definitions,
               signal: controller.signal,
@@ -966,12 +1004,18 @@ export function createSupplierInjector({
           compactProtocolToolOutputs(provider.protocol, protocolMessages)
           let wrapSepAdded = false
           const needWrapSep = answer.length > 0
+          const wrapMessages = protocolMessages.slice()
+          appendControlUserMessage(
+            provider.protocol,
+            wrapMessages,
+            `[Tool call round limit (${isUnlimited ? 'repeat-guard' : maxChatToolTurns}) reached for this turn. Do NOT call any more tools. Summarize your findings and completed work clearly, and briefly list what remains if the user asks to continue.]`,
+          )
           try {
             await streamTurnWithTools({
               sessionId: convId,
               ref: provider,
-              messages: protocolMessages,
-              system: `${systemPrompt}\n\n[Tool call round limit (${isUnlimited ? 'repeat-guard' : maxChatToolTurns}) reached for this turn. Do NOT call any more tools. Summarize your findings and completed work clearly, and briefly list what remains if the user asks to continue.]`,
+              messages: wrapMessages,
+              system: systemPrompt,
               reasoning: effectiveReasoning,
               tools: executor.definitions,
               signal: controller.signal,

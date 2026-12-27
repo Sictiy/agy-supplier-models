@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { after, before, describe, it } from 'node:test'
-import { compactProtocolToolOutputs, createSupplierInjector, openLocalLink, parseWorkspacePath, readLocalImageDataUrl, resolveLocalLinkTarget, resolveMaxChatToolTurns, targetPage } from '../injector.mjs'
+import { appendControlUserMessage, compactProtocolToolOutputs, createSupplierInjector, openLocalLink, parseWorkspacePath, readLocalImageDataUrl, resolveLocalLinkTarget, resolveMaxChatToolTurns, targetPage } from '../injector.mjs'
 import { loadConversationHistory, loadUiState, saveConversationHistory, saveUiState } from '../history_store.mjs'
 import { SIDE_PANEL_HTML, snapshotCoreFiles } from '../main.mjs'
 
@@ -120,9 +120,10 @@ describe('injector.mjs CDP orchestration and main.mjs Web UI safety', () => {
           return
         }
         if (text === 'tools-limit-wrap') {
-          const sysMsg = parsed.messages.find(m => m.role === 'system')?.content || ''
+          const lastMsg = parsed.messages.at(-1)
+          const lastUserText = lastMsg?.role === 'user' ? String(lastMsg.content || '') : ''
           res.writeHead(200, { 'content-type': 'text/event-stream' })
-          if (sysMsg.includes('Tool call round limit')) {
+          if (lastUserText.includes('Tool call round limit')) {
             res.write('data: {"choices":[{"delta":{"content":"Wrap-up summary from gathered tool results."}}]}\n\n')
             res.end('data: [DONE]\n\n')
             return
@@ -143,9 +144,10 @@ describe('injector.mjs CDP orchestration and main.mjs Web UI safety', () => {
           return
         }
         if (text === 'empty-drop-once') {
-          const sysMsg = parsed.messages.find(m => m.role === 'system')?.content || ''
+          const lastMsg = parsed.messages.at(-1)
+          const lastUserText = lastMsg?.role === 'user' ? String(lastMsg.content || '') : ''
           res.writeHead(200, { 'content-type': 'text/event-stream' })
-          if (!sysMsg.includes('The previous stream ended without a response or tool call')) {
+          if (!lastUserText.includes('The previous stream ended without a response or tool call')) {
             res.write('data: {"choices":[{"delta":{"reasoning_content":"stale think"}}]}\n\n')
             res.end('data: [DONE]\n\n')
             return
@@ -547,6 +549,54 @@ describe('injector.mjs CDP orchestration and main.mjs Web UI safety', () => {
     assert.match(msgs[1].content, /tool output truncated/)
     assert.equal(msgs[1].content.length, 400)
     assert.equal(msgs.at(-1).content, 'FILE_7_CONTENT_' + 'x'.repeat(2000))
+  })
+
+  it('merges synthetic control prompts into trailing user messages for Anthropic and Gemini without mutating originals', () => {
+    const note = '[control note]'
+
+    const anthStrOrig = { role: 'user', content: 'hello' }
+    const anthStr = [anthStrOrig]
+    appendControlUserMessage('anthropic', anthStr, note)
+    assert.equal(anthStr.length, 1)
+    assert.equal(anthStr[0].content, 'hello\n\n[control note]')
+    assert.equal(anthStrOrig.content, 'hello')
+
+    const anthArrContent = [{ type: 'tool_result', tool_use_id: 'tu1', content: 'res' }]
+    const anthArrOrig = { role: 'user', content: anthArrContent }
+    const anthArr = [anthArrOrig]
+    appendControlUserMessage('anthropic', anthArr, note)
+    assert.equal(anthArr.length, 1)
+    assert.deepEqual(anthArr[0].content, [
+      { type: 'tool_result', tool_use_id: 'tu1', content: 'res' },
+      { type: 'text', text: note },
+    ])
+    assert.equal(anthArrContent.length, 1)
+
+    const gemTextParts = [{ text: 'hi gem' }]
+    const gemTextOrig = { role: 'user', parts: gemTextParts }
+    const gemText = [gemTextOrig]
+    appendControlUserMessage('gemini', gemText, note)
+    assert.equal(gemText.length, 1)
+    assert.deepEqual(gemText[0].parts, [{ text: 'hi gem' }, { text: `\n\n${note}` }])
+    assert.equal(gemTextParts.length, 1)
+
+    const gemFnParts = [{ functionResponse: { name: 'read_file', response: { ok: true } } }]
+    const gemFnOrig = { role: 'user', parts: gemFnParts }
+    const gemFn = [gemFnOrig]
+    appendControlUserMessage('gemini', gemFn, note)
+    assert.equal(gemFn.length, 1)
+    assert.deepEqual(gemFn[0].parts, [
+      { functionResponse: { name: 'read_file', response: { ok: true } } },
+      { text: `\n\n${note}` },
+    ])
+    assert.equal(gemFnParts.length, 1)
+
+    for (const proto of ['openai', 'openai-responses']) {
+      const list = [{ role: 'user', content: 'hi' }]
+      appendControlUserMessage(proto, list, note)
+      assert.equal(list.length, 2)
+      assert.deepEqual(list[1], { role: 'user', content: note })
+    }
   })
 
   it('forwards image attachments and falls back cleanly to text-only if gateway rejects vision', async () => {
