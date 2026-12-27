@@ -717,6 +717,11 @@ export function createSupplierInjector({
       reasoningChars: 0,
       startedAt: Date.now(),
       status: 'running',
+      usage: null,
+    }
+    const onUsage = u => {
+      if (!u || typeof u !== 'object') return
+      reqState.usage = { ...u }
     }
     lastRequest = { ...reqState }
 
@@ -791,6 +796,7 @@ export function createSupplierInjector({
             onReasoning: pushReasoning,
             onConnected,
             onKeepalive,
+            onUsage,
           })
         } catch (err) {
           if (hasImages && !answer && isImagesUnsupportedError(err?.message || err)) {
@@ -807,6 +813,7 @@ export function createSupplierInjector({
               onReasoning: pushReasoning,
               onConnected,
               onKeepalive,
+              onUsage,
             })
           } else {
             throw err
@@ -911,6 +918,7 @@ export function createSupplierInjector({
               onToolDelta,
               onConnected,
               onKeepalive,
+              onUsage,
             })
           } catch (err) {
             if (turn === 1 && !answer && hasImages && !imagesStripped && isImagesUnsupportedError(err?.message || err)) {
@@ -932,6 +940,7 @@ export function createSupplierInjector({
                 providers,
                 onDelta: pushDelta,
                 onReasoning: pushReasoning,
+                onUsage,
               })
               break
             }
@@ -1030,6 +1039,7 @@ export function createSupplierInjector({
               onReasoning: pushReasoning,
               onConnected,
               onKeepalive,
+              onUsage,
             })
           } catch (wrapErr) {
             if (controller.signal.aborted) throw wrapErr
