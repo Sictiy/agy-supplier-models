@@ -868,66 +868,77 @@ describe('runtime.js DOM, routing, streaming, context, and UX fixes', () => {
   })
 
 
-  it('binds selected landing project workspaceUris on startCascade', async () => {
-    const env = createHarness({ initialPath: '/' })
-    env.doc.querySelector('[data-testid="conversation-view"]')?.remove()
+  for (const kind of ['project', 'environment', 'standalone', 'pseudoProject', 'magicWorkspace']) {
+    it('starts a normal landing conversation for ' + kind, async () => {
+      const env = createHarness({ initialPath: '/' })
+      env.doc.querySelector('[data-testid="conversation-view"]')?.remove()
 
-    const startedArgs = []
-    const navArgs = []
-    const storeState = {
-      newConvoResourceSelector: {
-        isMagicWorkspaceSelected: false,
-        lastSelectedProjectId: 'proj-rt',
-        lastLocalSelection: { kind: 'project', id: 'proj-rt' },
-      },
-      sidebarProjects: {
-        projects: [{ id: 'proj-rt', name: 'Routertest', folderUris: ['file:///c%3A/Routertest'] }],
-      },
-      trajectorySummaries: { summaries: {} },
-      newConvoWorkspace: { workspaceUrisByCascadeId: {} },
-    }
-    const rootChild = env.composer
-    rootChild.__reactFiber$test = {
-      tag: 10,
-      memoizedProps: {
-        value: {
-          store: { getState: () => storeState },
-          startCascade: async args => { startedArgs.push(args) },
-          sendUserCascadeMessage: async () => {},
-          getCascadeTrajectory: async () => ({ trajectory: { steps: [] } }),
-          navigate: async args => {
-            navArgs.push(args)
-            env.location.pathname = '/c/uuid-test-1'
-            const newView = env.doc.createElement('div')
-            newView.setAttribute('data-testid', 'conversation-view')
-            env.doc.body.appendChild(newView)
-          },
-          buildRouteTree: () => {},
+      const startedArgs = []
+      const navArgs = []
+      const storeState = {
+        newConvoResourceSelector: {
+          isMagicWorkspaceSelected: false,
+          lastSelectedProjectId: 'proj-rt',
+          lastLocalSelection: { kind: kind === 'environment' ? 'project' : kind, id: 'proj-rt' },
+          selectedEnvironmentByProject: kind === 'environment' ? { 'proj-rt': { type: 'environment', id: 'env1' } } : {},
         },
-      },
-      return: null,
-    }
+        sidebarProjects: {
+          projects: [{ id: 'proj-rt', name: 'Routertest', folderUris: kind === 'environment' ? [] : ['file:///c%3A/Routertest'] }],
+        },
+        trajectorySummaries: { summaries: {} },
+        newConvoWorkspace: { workspaceUrisByCascadeId: {} },
+      }
+      const rootChild = env.composer
+      rootChild.__reactFiber$test = {
+        tag: 10,
+        memoizedProps: {
+          value: {
+            store: { getState: () => storeState },
+            startCascade: async args => { startedArgs.push(args) },
+            sendUserCascadeMessage: async () => {},
+            getCascadeTrajectory: async () => ({ trajectory: { steps: [] } }),
+            navigate: async args => {
+              navArgs.push(args)
+              env.location.pathname = '/c/uuid-test-1'
+              const newView = env.doc.createElement('div')
+              newView.setAttribute('data-testid', 'conversation-view')
+              env.doc.body.appendChild(newView)
+            },
+            buildRouteTree: () => {},
+          },
+        },
+        return: null,
+      }
 
-    env.trigger.setAttribute('aria-expanded', 'false')
-    pickFirstSupplierModel(env)
+      env.trigger.setAttribute('aria-expanded', 'false')
+      pickFirstSupplierModel(env)
 
-    const sendBtn = env.composer.appendChild(env.doc.createElement('button'))
-    sendBtn.setAttribute('aria-label', 'Send message')
-    env.editor.textContent = 'check this project'
-    env.clickEl(sendBtn)
-    await new Promise(resolve => setTimeout(resolve, 400))
+      const sendBtn = env.composer.appendChild(env.doc.createElement('button'))
+      sendBtn.setAttribute('aria-label', 'Send message')
+      env.editor.textContent = 'check this project'
+      env.clickEl(sendBtn)
+      await new Promise(resolve => setTimeout(resolve, 400))
 
-    assert.equal(startedArgs.length, 1)
-    assert.equal(startedArgs[0].workspaceUris?.[0], 'file:///c:/Routertest')
-    assert.equal(navArgs.length, 1)
-    assert.equal(navArgs[0].to, '/c/uuid-test-1')
-    assert.equal(navArgs[0].search({})?.project, 'proj-rt')
-    assert.equal(env.bridgeCalls.length, 1)
-    assert.equal(env.bridgeCalls[0].cwd, 'file:///c:/Routertest')
-    assert.equal(env.bridgeCalls[0].messages.at(-1).content, 'check this project')
+      assert.equal(startedArgs.length, 1)
+      const bound = kind === 'project' || kind === 'environment'
+      assert.equal('workspaceUris' in startedArgs[0], false)
+      assert.equal('trajectoryType' in startedArgs[0], false)
+      assert.equal(startedArgs[0].projectEnvConfig?.projectId, bound ? 'proj-rt' : undefined)
+      if (bound) {
+        const target = startedArgs[0].projectEnvConfig.target
+        assert.equal(target.case, kind === 'environment' ? 'environmentId' : 'defaultProjectEnvironment')
+        if (kind === 'environment') assert.equal(target.value, 'env1')
+      }
+      assert.equal(navArgs.length, 1)
+      assert.equal(navArgs[0].to, '/c/uuid-test-1')
+      assert.equal(navArgs[0].search?.({})?.project, bound ? 'proj-rt' : undefined)
+      assert.equal(env.bridgeCalls.length, 1)
+      if (kind === 'project') assert.equal(env.bridgeCalls[0].cwd, 'file:///c:/Routertest')
+      assert.equal(env.bridgeCalls[0].messages.at(-1).content, 'check this project')
 
-    env.cleanup()
-  })
+      env.cleanup()
+    })
+  }
 
   it('survives MutationObserver route race on landing send, keeps Turn 2 intercepted, and remembers sticky selection on new chat', async () => {
     const env = createHarness({ initialPath: '/' })

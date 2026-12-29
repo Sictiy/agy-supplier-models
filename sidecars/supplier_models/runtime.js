@@ -426,35 +426,42 @@
       const state = store?.getState()
       const urlProject = new URLSearchParams(location.search || '').get('project')
       const selection = state?.newConvoResourceSelector
-      if (urlProject === 'outside-of-project' || (!urlProject && selection?.isMagicWorkspaceSelected)) return null
-      const projectId = urlProject || (selection?.lastLocalSelection?.kind === 'project'
-        ? selection.lastLocalSelection.id
-        : selection?.lastSelectedProjectId)
+      const local = selection?.lastLocalSelection
+      if (!urlProject && (selection?.isMagicWorkspaceSelected || selection?.isPseudoProjectSelected
+        || ['standalone', 'magicWorkspace', 'pseudoProject'].includes(local?.kind))) return null
+      const projectId = urlProject || (local?.kind === 'project' ? local.id : selection?.lastSelectedProjectId)
       if (!projectId || projectId === 'outside-of-project') return null
-      const match = state?.sidebarProjects?.projects?.find(project => project?.id === projectId)
-      if (!Array.isArray(match?.folderUris)) return null
-      const workspaceUris = match.folderUris.flatMap(uri => {
-        if (typeof uri !== 'string') return []
-        const normalized = uri.trim().replace(/^file:\/\/\/([a-zA-Z])%3A/i, 'file:///$1:')
-        return /^file:\/\/\/[^/]/i.test(normalized) || /^file:\/\/\/\//i.test(normalized) ? [normalized] : []
-      })
-      return workspaceUris.length ? { projectId, workspaceUris } : null
+      const projects = state?.sidebarProjects?.projects || []
+      const match = projects.find(project => project?.id === projectId)
+      if (!match && (projects.length || !urlProject)) return null
+      const selected = selection?.selectedEnvironmentByProject?.[projectId]
+      const environmentId = selected?.type === 'environment' && typeof selected.id === 'string' ? selected.id.trim() : ''
+      const workspaceUris = Array.isArray(match?.folderUris)
+        ? match.folderUris.map(normalizeWorkspaceUri).filter(uri => uri.startsWith('file:///'))
+        : []
+      return { projectId, environmentId, workspaceUris }
     } catch { return null }
   }
 
-  async function createLandingConversation(prompt = '', selectionRef = '') {
-    const service = nativeService()
-    const router = nativeRouter()
+  async function createLandingConversation(prompt = '', selectionRef = '', anchor = null) {
+    const service = nativeService(anchor)
+    const router = nativeRouter(anchor)
     if (!service?.startCascade || !router?.navigate) throw new Error(t("当前页面无法自动创建会话"))
     const id = crypto.randomUUID()
     if (selectionRef) {
       try { localStorage.setItem(selectionKeyFor(id), selectionRef) } catch {}
     }
-    const project = selectedLandingProject()
-    await service.startCascade({
-      cascadeId: id, trajectoryType: 2, source: 1,
-      ...(project ? { workspaceUris: project.workspaceUris } : {}),
-    })
+    const project = selectedLandingProject(anchor)
+    const request = { cascadeId: id, source: 1 }
+    if (project) {
+      request.projectEnvConfig = {
+        projectId: project.projectId,
+        target: project.environmentId
+          ? { case: 'environmentId', value: project.environmentId }
+          : { case: 'defaultProjectEnvironment', value: {} },
+      }
+    }
+    await service.startCascade(request)
     const route = { to: `/c/${id}` }
     if (project) route.search = prev => ({ ...prev, project: project.projectId })
     await router.navigate(route)
@@ -2899,7 +2906,7 @@
       if (landing) {
         showLandingStatus(t("正在创建新的供应商会话…"), false, { timeoutMs: 0 })
         try {
-          await createLandingConversation(prompt || t("[图片]"), selected.ref)
+          await createLandingConversation(prompt || t("[图片]"), selected.ref, composer)
           showLandingStatus(t("已进入新会话，正在请求供应商…"), false, { timeoutMs: 3000 })
         } catch (error) {
           showLandingStatus(t("创建会话失败：{0}", error?.message || error), true)
