@@ -65,7 +65,9 @@ git clone https://github.com/holoiallo/agy-supplier-models.git "$HOME/.gemini/co
 
 ## 多语言（简体中文 / English / Tiếng Việt）
 
-插件默认跟随客户端/Powertools 界面语言自动切换（支持 `zh-CN`、`en`、`vi`，其他语言回退简体中文），也可在 `~/.gemini/antigravity/plugin_data/agy-supplier-models/config.json` 中手动固定：
+插件列表和侧边栏入口显示 **Supplier Models**，两个内置技能也使用英文说明。[插件清单](https://antigravity.google/schemas/v1/plugin.json)的名称和描述字段只接受单个字符串。聊天选择器和控制台界面支持 `zh-CN`、`en`、`vi`。
+
+界面优先使用本插件的 `locale`，其次读取 `agy-powertools/settings.json` 的 `language`，再尝试页面保存的语言和浏览器语言，最后回退到简体中文。可在 `~/.gemini/antigravity/plugin_data/agy-supplier-models/config.json` 中固定语言，例如
 
 ```json
 {
@@ -111,7 +113,7 @@ git clone https://github.com/holoiallo/agy-supplier-models.git "$HOME/.gemini/co
 - `excludeSharedIds`: 字符串数组，按供应商 `id` 屏蔽指定的共享供应商；
 - `excludeRefs`: 字符串数组（格式 `providerId::model`），隐藏指定的模型条目（若某供应商下所有模型均被排除，则不展示该分组）。
 
-可在插件自己的 `config.json` 中添加 `"locale": "en"`、`"locale": "vi"` 或 `"locale": "zh-CN"`，在下次启动 sidecar 时生效。未配置或不支持的值会跟随界面语言；不支持的界面语言回退到简体中文。不影响搜索区域、模型提示词或已保存的对话。
+可在插件自己的 `config.json` 中添加 `"locale": "en"`、`"locale": "vi"` 或 `"locale": "zh-CN"`，在下次启动 sidecar 时生效。未配置或不支持的值会跟随界面语言；不支持的界面语言回退到简体中文。搜索市场、网页请求的语言偏好和维基百科回退站点会跟随当前语言，搜索引擎仍可能返回其他语言的内容。
 
 在 `sidecars/supplier_models` 目录执行自动化测试：
 

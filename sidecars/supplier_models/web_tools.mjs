@@ -3,6 +3,7 @@ import http from 'node:http'
 import https from 'node:https'
 import { isIP } from 'node:net'
 import tls from 'node:tls'
+import { normalizePreferredLocale } from './i18n.mjs'
 
 const MAX_WEB_FETCH_BYTES = 2 * 1024 * 1024
 
@@ -288,13 +289,23 @@ export function parseDuckDuckGoResults(html, maxResults = 6) {
   return results
 }
 
-export async function webSearch({ query, maxResults = 6, timeoutMs = 12_000, fetchFn = proxyAwareFetch } = {}) {
+function webLanguage(locale) {
+  switch (normalizePreferredLocale(locale)) {
+    case 'en': return { market: 'en-US', accept: 'en-US,en;q=0.9', wiki: 'en' }
+    case 'vi': return { market: 'vi-VN', accept: 'vi-VN,vi;q=0.9,en;q=0.8', wiki: 'vi' }
+    case 'zh-CN': return { market: 'zh-CN', accept: 'zh-CN,zh;q=0.9,en;q=0.8', wiki: 'zh' }
+    default: return { market: 'zh-CN', accept: 'zh-CN,zh;q=0.9,en;q=0.8', wiki: 'en' }
+  }
+}
+
+export async function webSearch({ query, locale, maxResults = 6, timeoutMs = 12_000, fetchFn = proxyAwareFetch } = {}) {
   const q = String(query || '').trim()
   if (!q) throw new Error('query 不能为空')
   const limit = Math.max(1, Math.min(10, Math.floor(Number(maxResults) || 6)))
+  const language = webLanguage(locale)
   const headers = {
     'user-agent': DEFAULT_UA,
-    'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    'accept-language': language.accept,
     accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
   }
   const deadline = performance.now() + timeoutMs
@@ -304,7 +315,7 @@ export async function webSearch({ query, maxResults = 6, timeoutMs = 12_000, fet
 
   const errors = []
   try {
-    const bingUrl = `https://www.bing.com/search?q=${encodeURIComponent(q)}&mkt=zh-CN`
+    const bingUrl = `https://www.bing.com/search?q=${encodeURIComponent(q)}&mkt=${language.market}`
     const res = await fetchFn(bingUrl, { headers, signal: signalFor(3), redirect: 'manual' })
     if (res.ok) {
       const html = await res.text()
@@ -334,7 +345,7 @@ export async function webSearch({ query, maxResults = 6, timeoutMs = 12_000, fet
   }
 
   try {
-    const wikiUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=${limit}&format=json`
+    const wikiUrl = `https://${language.wiki}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=${limit}&format=json`
     const res = await fetchFn(wikiUrl, { headers, signal: signalFor(1), redirect: 'manual' })
     if (res.ok) {
       const arr = JSON.parse(await res.text())
@@ -393,7 +404,7 @@ async function readTextLimited(res, maxBytes = MAX_WEB_FETCH_BYTES) {
   return text.length > maxBytes ? text.slice(0, maxBytes) : text
 }
 
-export async function webFetch({ url, maxChars = 16_000, timeoutMs = 15_000, fetchFn = proxyAwareFetch } = {}) {
+export async function webFetch({ url, locale, maxChars = 16_000, timeoutMs = 15_000, fetchFn = proxyAwareFetch } = {}) {
   const rawUrl = String(url || '').trim()
   if (!rawUrl) throw new Error('url 不能为空')
   let current
@@ -412,7 +423,7 @@ export async function webFetch({ url, maxChars = 16_000, timeoutMs = 15_000, fet
   const signal = AbortSignal.timeout(timeoutMs)
   const reqHeaders = {
     'user-agent': DEFAULT_UA,
-    'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    'accept-language': webLanguage(locale).accept,
     accept: 'text/html,application/json,text/plain,*/*;q=0.8',
   }
   let res
