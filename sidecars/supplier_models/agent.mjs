@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { createToolExecutor } from './agent_tools.mjs'
 import { defaultHealthStore, isCoolingDown, pickFallbackModel, recordFailure, recordSuccess } from './health.mjs'
-import { loadActiveWorkspace, loadMixConfig, resolveEffectivePermissions } from './mix_settings.mjs'
+import { DEFAULT_SYNC_TIMEOUT_MS, loadActiveWorkspace, loadMixConfig, resolveEffectivePermissions } from './mix_settings.mjs'
 import { loadCatalog, redactText, resolveModelRef, streamTurnWithTools } from './provider.mjs'
 import { applyWorktreeChanges, createIsolatedWorktree, removeIsolatedWorktree } from './worktree.mjs'
 
@@ -320,7 +320,7 @@ export function appendToolRoundToProtocol(protocol, protocolMessages, res, toolR
 
 async function executeLoop(session, {
   maxTurns = 30,
-  timeoutMs = 300_000,
+  timeoutMs = DEFAULT_SYNC_TIMEOUT_MS,
   providers,
   onProgress,
   includeReasoning = false,
@@ -330,7 +330,7 @@ async function executeLoop(session, {
 } = {}) {
   const startedAt = Date.now()
   const turnLimit = Math.max(1, Math.min(100, Math.floor(Number(maxTurns) || 30)))
-  const deadlineMs = Math.max(5000, Math.min(1_200_000, Math.floor(Number(timeoutMs) || 300_000)))
+  const deadlineMs = Math.max(5000, Math.min(1_200_000, Math.floor(Number(timeoutMs) || DEFAULT_SYNC_TIMEOUT_MS)))
   const controller = externalController || new AbortController()
   const timer = setTimeout(() => controller.abort(new Error(`子 Agent 运行超时（${Math.round(deadlineMs / 1000)} 秒）`)), deadlineMs)
   const reasoningParts = []
@@ -384,7 +384,7 @@ async function executeLoop(session, {
         reasoning: session.reasoning,
         tools: session.executor.definitions,
         signal: controller.signal,
-        idleTimeoutMs: Math.min(120_000, deadlineMs),
+        idleTimeoutMs: Math.min(165_000, deadlineMs),
         providers,
       })
       recordSuccess(session.ref, Date.now() - turnStart, healthStore)
@@ -626,7 +626,7 @@ export async function runSupplierAgent({
   reasoning = '',
   system = '',
   maxTurns = 30,
-  timeoutMs = 300_000,
+  timeoutMs = DEFAULT_SYNC_TIMEOUT_MS,
   includeReasoning = false,
   sessionId,
   providers = loadCatalog(),
@@ -741,7 +741,7 @@ export async function startSupplierAgent({
 export async function waitSupplierAgents({
   sessionIds,
   waitAll = true,
-  timeoutMs = 300_000,
+  timeoutMs = DEFAULT_SYNC_TIMEOUT_MS,
   sessionsDir = defaultSessionsDir(),
 } = {}) {
   const ids = Array.isArray(sessionIds)
@@ -749,7 +749,7 @@ export async function waitSupplierAgents({
     : []
   if (!ids.length) throw new Error('sessionIds 不能为空')
 
-  const waitMs = Math.max(1000, Math.min(1_200_000, Math.floor(Number(timeoutMs) || 300_000)))
+  const waitMs = Math.max(1000, Math.min(1_200_000, Math.floor(Number(timeoutMs) || DEFAULT_SYNC_TIMEOUT_MS)))
   const activePromises = ids.map(id => runningTasks.get(id)?.promise).filter(Boolean)
   const hasFinishedEarly = !waitAll && ids.some(id => !runningTasks.has(id))
 
@@ -904,7 +904,7 @@ export async function continueSupplierAgent({
   sessionId,
   prompt,
   maxTurns = 30,
-  timeoutMs = 300_000,
+  timeoutMs = DEFAULT_SYNC_TIMEOUT_MS,
   includeReasoning = false,
   providers = loadCatalog(),
   onProgress,

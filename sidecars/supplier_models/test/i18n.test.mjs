@@ -33,7 +33,8 @@ function loadPanel(preference, browserLanguage, savedUiLang = '') {
   const context = createContext({ document, window: {}, navigator: { language: browserLanguage }, localStorage, location: { search: '' }, URLSearchParams })
   runInContext(script, context)
   const makeToolsRow = runInContext('makeToolsRow', context)
-  return { html, document, nodes, makeToolsRow }
+  const makeCallTimeoutRow = runInContext('makeCallTimeoutRow', context)
+  return { html, document, nodes, makeToolsRow, makeCallTimeoutRow }
 }
 
 it('preserves exact upstream Simplified Chinese headings and controls as default fallback', () => {
@@ -62,6 +63,15 @@ it('renders English UI automatically when browser or config locale is en', () =>
   assert.equal(loadPanel('en', 'zh-CN').nodes.get('#panelTitle').textContent, 'Supplier Models Console')
   assert.equal(loadPanel('zh-CN', 'en-US').nodes.get('#panelTitle').textContent, '供应商模型控制台')
   assert.equal(loadPanel(undefined, 'zh-CN', 'en').document.documentElement.lang, 'en')
+})
+
+it('displays the saved call budget in seconds with localized bounds', () => {
+  const { makeCallTimeoutRow } = loadPanel('en')
+  const row = makeCallTimeoutRow(123456)
+  assert.equal(row.children[0].textContent, 'Review timeout (seconds)')
+  const input = row.children[2].children[0]
+  assert.deepEqual([input.min, input.max, input.value], ['5', '300', '123.456'])
+  assert.equal(makeCallTimeoutRow().children[2].children[0].value, '150')
 })
 
 it('renders all three direct-tool modes in each locale with hover hints and marks the selected mode', () => {
