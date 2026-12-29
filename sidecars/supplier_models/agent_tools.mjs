@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { readPreferredLocale } from './i18n.mjs'
 import { webFetch, webSearch } from './web_tools.mjs'
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.next', 'dist', 'build'])
@@ -348,6 +349,7 @@ export function createToolExecutor({
   redact = s => s,
   auditLog = defaultAuditLog(),
   fetchFn,
+  locale = readPreferredLocale(),
 } = {}) {
   const hasWorkspace = Boolean(String(cwd || '').trim())
   const extPaths = Boolean(allowExternalPaths)
@@ -370,7 +372,7 @@ export function createToolExecutor({
     try {
       if (name === 'web_search') {
         if (!canWeb) return { ok: false, output: 'Permission denied: 联网工具已禁用。', summary: '权限拒绝' }
-        const res = await webSearch({ query: args.query, maxResults: args.maxResults, fetchFn })
+        const res = await webSearch({ query: args.query, maxResults: args.maxResults, fetchFn, locale })
         const lines = res.results.map((r, i) => `${i + 1}. ${r.title}\n   URL: ${r.url}${r.snippet ? `\n   ${r.snippet}` : ''}`).join('\n\n')
         return {
           ok: true,
@@ -381,7 +383,7 @@ export function createToolExecutor({
 
       if (name === 'web_fetch') {
         if (!canWeb) return { ok: false, output: 'Permission denied: 联网工具已禁用。', summary: '权限拒绝' }
-        const res = await webFetch({ url: args.url, maxChars: args.maxChars, fetchFn })
+        const res = await webFetch({ url: args.url, maxChars: args.maxChars, fetchFn, locale })
         return {
           ok: true,
           output: `Fetched ${res.url} (${res.status}, ${res.contentType || 'unknown'}):\n\n${res.text}`,

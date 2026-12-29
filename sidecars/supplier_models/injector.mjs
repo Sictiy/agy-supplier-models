@@ -798,6 +798,7 @@ export function createSupplierInjector({
         let executor = null
         try {
           executor = createToolExecutor({
+            locale: reqLocale.locale,
             cwd,
             mode: toolsMode === 'full' ? 'workspace_write' : 'read_only',
             allowCommands: toolsMode === 'full',
@@ -807,7 +808,7 @@ export function createSupplierInjector({
             auditLog,
           })
         } catch {
-          executor = createToolExecutor({ cwd: '', mode: 'read_only', allowCommands: false, allowWeb: true, allowExternalPaths: false, redact, auditLog })
+          executor = createToolExecutor({ locale: reqLocale.locale, cwd: '', mode: 'read_only', allowCommands: false, allowWeb: true, allowExternalPaths: false, redact, auditLog })
         }
 
         if (toolsMode === 'full' && !executor.hasWorkspace && !executor.allowExternalPaths) {
