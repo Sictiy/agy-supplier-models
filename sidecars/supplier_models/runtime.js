@@ -1491,7 +1491,7 @@
     }
     let work = String(text || '')
     work = work.replace(/(`+)([^`\n]+?)\1/g, (_, _ticks, code) => hold(`<code>${escapeHtml(code)}</code>`))
-    work = work.replace(/\[([^\]\n]+)\]\(((?:[^()\n]+|\([^()\n]*\))+)\)/g, (full, label, rawTarget) => {
+    work = work.replace(/\[([^\]\n]+)\]\(([^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)/g, (full, label, rawTarget) => {
       const url = normalizeLinkTarget(rawTarget)
       if (!url) return full
       return hold(buildLinkHtml(formatInlineLabel(label), url))

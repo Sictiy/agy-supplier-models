@@ -1523,9 +1523,11 @@ describe('runtime.js DOM, routing, streaming, context, and UX fixes', () => {
       // Partial unclosed markdown link mid-stream must not create a premature broken button
       await env.sendText('stream partial')
       const reqId2 = env.bridgeCalls.at(-1).requestId
-      env.sandbox.__agySupplierHost.delta(reqId2, '目录：[demo](file:///C:/project/user_15317', 'convA')
+      env.sandbox.__agySupplierHost.delta(reqId2, '目录：[demo](file:///C:/project/' + 'x'.repeat(10000) + '(1)', 'convA')
       const streamBodies = env.doc.querySelectorAll('.agy-supplier-body')
       assert.equal(streamBodies.at(-1).innerHTML.includes('data-agy-supplier-file-link'), false)
+      env.sandbox.__agySupplierHost.delta(reqId2, ')', 'convA')
+      assert.match(streamBodies.at(-1).innerHTML, /data-agy-supplier-file-link/)
     } finally {
       env.cleanup()
     }
