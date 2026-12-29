@@ -377,6 +377,7 @@ async function executeLoop(session, {
       onProgress?.({ progress: turn, total: turnLimit, message: `第 ${turn}/${turnLimit} 轮：请求 ${session.ref}` })
       const turnStart = Date.now()
       const res = await streamTurnWithTools({
+        sessionId: session.id,
         ref: session.provider,
         messages: session.protocolMessages,
         system: session.system,

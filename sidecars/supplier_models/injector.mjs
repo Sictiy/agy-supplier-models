@@ -747,6 +747,7 @@ export function createSupplierInjector({
       if (toolsMode === 'off') {
         try {
           await streamCompletion({
+            sessionId: convId,
             ref,
             messages,
             system: baseSystem,
@@ -762,6 +763,7 @@ export function createSupplierInjector({
           if (hasImages && !answer && isImagesUnsupportedError(err?.message || err)) {
             pushDelta(`> ${noticeText('当前模型不支持图片输入，已自动回退为纯文本回答。')}\n\n`)
             await streamCompletion({
+              sessionId: convId,
               ref,
               messages: textOnlyMessages(),
               system: baseSystem,
@@ -855,6 +857,7 @@ export function createSupplierInjector({
           let res
           try {
             res = await streamTurnWithTools({
+              sessionId: convId,
               ref: provider,
               messages: protocolMessages,
               system: retryEmpty
@@ -881,6 +884,7 @@ export function createSupplierInjector({
             if (turn === 1 && !answer && isToolsUnsupportedError(err?.message || err)) {
               const fallbackMsgs = imagesStripped ? textOnlyMessages() : messages
               await streamCompletion({
+                sessionId: convId,
                 ref,
                 messages: fallbackMsgs,
                 system: baseSystem,
@@ -963,6 +967,7 @@ export function createSupplierInjector({
           const needWrapSep = answer.length > 0
           try {
             await streamTurnWithTools({
+              sessionId: convId,
               ref: provider,
               messages: protocolMessages,
               system: `${systemPrompt}\n\n[Tool call round limit (${isUnlimited ? 'repeat-guard' : maxChatToolTurns}) reached for this turn. Do NOT call any more tools. Summarize your findings and completed work clearly, and briefly list what remains if the user asks to continue.]`,
