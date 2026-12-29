@@ -86,6 +86,11 @@ git clone https://github.com/holoiallo/agy-supplier-models.git "$HOME/.gemini/co
   - 返回 `filesModified` 与紧凑 `fileDiffs` 摘要；
   - 开启 `allowCommands: true` 后会经过 `checkCommandPolicy` 安全闸门、剥离敏感环境变量并写入 `command-audit.jsonl` 审计日志。
 
+### 超时与长任务
+
+- `supplier_ask` 和 `supplier_parallel` 的每个模型默认有 150 秒，自动降级共用这段时间。控制台「交叉复核超时（秒）」可设 5–300 秒，对应 `mix-settings.json` 中的 `callTimeoutMs`（毫秒）。单次请求的 `timeoutMs` 优先。同步调用仍受宿主时限约束，建议不超过 150 秒。并发盲评可用 `quorum` 提前返回。
+- `supplier_agent_run` 和 `supplier_agent_continue` 默认超时 150 秒。预计超过两分钟时，用 `supplier_agent_start` 启动后台任务（默认 300 秒，流式空闲时间最多 165 秒）。每次 `supplier_agent_wait` 默认等待 150 秒，收到 `stillRunningIds` 后继续等待这些会话即可，无需重新启动任务。
+
 ## 统一控制台（右侧面板）
 
 右侧「供应商模型控制台」提供：

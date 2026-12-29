@@ -5,6 +5,15 @@ import { fileURLToPath } from 'node:url'
 import { loadHealthStore } from './health.mjs'
 import { loadCatalog, publicCatalog } from './provider.mjs'
 
+export const DEFAULT_SYNC_TIMEOUT_MS = 150_000
+
+export function resolveCallTimeout(value, fallback = DEFAULT_SYNC_TIMEOUT_MS) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.max(5000, Math.min(300_000, Math.floor(value)))
+}
+
+const LONG_TASK_GUIDANCE = '预计超过 2 分钟的任务优先使用 `supplier_agent_start`，再分段调用 `supplier_agent_wait`（每次 timeoutMs <= 150000），对 stillRunningIds 继续等待。并发盲评可设置 quorum 达标早停。'
+
 export function defaultExecutorRulePath() {
   return process.env.AGY_SUPPLIER_RULE_FILE
     || resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'rules', 'AGENTS.md')
@@ -25,6 +34,7 @@ export function buildExecutorRuleMarkdown(mixCfg) {
     '',
     '执行规范：',
     `1. 对于需要扫描目录、阅读多个文件、检索代码、编写/修改代码或运行命令的任务，由你负责规划拆解与最终审核，并**主动优先**通过 MCP 服务 \`agy-supplier-models_supplier_models\` 的 \`supplier_agent_run\`（或多个独立子任务并发用 \`supplier_agent_start\` + \`supplier_agent_wait\` + \`supplier_agent_merge\`）将具体执行委派给 \`ref: "${ref}"\`（只读查看/调研传 \`mode: "read_only"\`，修改代码传 \`mode: "workspace_write"\`，不传 \`cwd\` 默认跟随当前工作区${reasoningArg}）。`,
+    LONG_TASK_GUIDANCE,
     '2. 简单事实问答、纯文字对话或单步闲聊可直接回答，无需强行委派。',
     '3. 若该模型冷却或调用失败，可先调 `supplier_list_models` 换用其他健康模型或回退原生工具，并在回复中简要说明。',
     '4. 防套娃：若当前环境无 `agy-supplier-models_supplier_models` MCP 工具或本身已处于受委派子任务，请直接完成本职工作。',
@@ -147,6 +157,7 @@ export function pickMixConfigPatch(data) {
     ...(typeof data.blindReviewMix === 'boolean' ? { blindReviewMix: data.blindReviewMix } : {}),
     ...(typeof data.swarmMix === 'boolean' ? { swarmMix: data.swarmMix } : {}),
     ...(data.chatToolsMode ? { chatToolsMode: String(data.chatToolsMode) } : {}),
+    ...(data.callTimeoutMs !== undefined ? { callTimeoutMs: data.callTimeoutMs } : {}),
     ...(data.maxChatToolTurns !== undefined ? { maxChatToolTurns: data.maxChatToolTurns } : {}),
     ...(typeof data.defaultWorkspace === 'string' ? { defaultWorkspace: data.defaultWorkspace } : {}),
     ...(typeof data.followHostPermissions === 'boolean' ? { followHostPermissions: data.followHostPermissions } : {}),
@@ -195,6 +206,7 @@ export function normalizeMixConfig(raw) {
     ...(orchestratorPlanner ? { orchestratorPlanner } : {}),
     ...(orchestratorExecutor ? { orchestratorExecutor } : {}),
     ...(orchestratorExecutorReasoning ? { orchestratorExecutorReasoning } : {}),
+    ...(raw?.callTimeoutMs != null ? { callTimeoutMs: resolveCallTimeout(raw.callTimeoutMs) } : {}),
     ...(maxChatToolTurns ? { maxChatToolTurns } : {}),
     ...(defaultWorkspace ? { defaultWorkspace } : {}),
     ...(blindReviewPreferred.length ? { blindReviewPreferred } : {}),
@@ -288,6 +300,7 @@ export function buildMixPolicyMessage(mixConfig, catalog = loadCatalog(), health
     ...(manualOnlyRefs.length ? [`仅手动点名可用（已移出自动调度）：${manualOnlyRefs.join(', ')}`] : []),
     '',
     '自主协作规则：',
+    LONG_TASK_GUIDANCE,
   ]
 
   if (cfg.blindReviewMix) {

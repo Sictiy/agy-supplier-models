@@ -10,11 +10,10 @@ import {
   waitSupplierAgents,
 } from './agent.mjs'
 import { defaultHealthStore, isCoolingDown, loadHealthStore, pickFallbackModel, recordFailure, recordSuccess } from './health.mjs'
-import { loadActiveWorkspace, loadMixConfig, resolveEffectivePermissions } from './mix_settings.mjs'
+import { loadActiveWorkspace, loadMixConfig, resolveCallTimeout, resolveEffectivePermissions } from './mix_settings.mjs'
 import { loadCatalog, publicCatalog, redactText, resolveModelRef, streamCompletion } from './provider.mjs'
 
 const VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
-const DEFAULT_CALL_TIMEOUT_MS = 60_000
 
 const TOOLS = [
   {
@@ -36,7 +35,7 @@ const TOOLS = [
         system: { type: 'string', description: '可选系统提示词。' },
         reasoning: { type: 'string', enum: ['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], description: '可选推理强度。' },
         includeReasoning: { type: 'boolean', description: '是否返回完整思考流正文（默认 false，仅返回 reasoningChars 以节省主上下文）。' },
-        timeoutMs: { type: 'integer', description: '单请求超时毫秒数（5000-300000，默认 60000）。' },
+        timeoutMs: { type: 'integer', description: '单请求超时毫秒数（5000-300000，默认 150000，可在 mix-settings.json 通过 callTimeoutMs 配置）。' },
         autoFallback: { type: 'boolean', description: '遇冷却或 429/503/超时 时是否自动降级到同族或健康备选模型（默认 true）。' },
       },
       required: ['ref', 'prompt'],
@@ -53,7 +52,7 @@ const TOOLS = [
         system: { type: 'string', description: '可选系统提示词。' },
         reasoning: { type: 'string', enum: ['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], description: '可选推理强度。' },
         includeReasoning: { type: 'boolean', description: '是否返回每个模型的完整思考流（默认 false）。' },
-        timeoutMs: { type: 'integer', description: '单模型超时毫秒数（5000-300000，默认 60000）。' },
+        timeoutMs: { type: 'integer', description: '单模型超时毫秒数（5000-300000，默认 150000，可在 mix-settings.json 通过 callTimeoutMs 配置）。' },
         quorum: { type: 'integer', description: '可选达标早停数量（如 3 个里成功 2 个即返回，取消慢尾请求）。' },
         autoFallback: { type: 'boolean', description: '冷却/故障时是否自动替换或降级到健康备选模型（默认 true）。' },
       },
@@ -62,7 +61,7 @@ const TOOLS = [
   },
   {
     name: 'supplier_agent_run',
-    description: '启动带工具循环的第三方子 Agent（支持联网搜索 web_search/web_fetch，及工作区 list_dir/find_files/search_files/read_file/write_file/edit_file/delete_file/run_command）。',
+    description: '同步启动第三方子 Agent，预计超过 2 分钟请改用 supplier_agent_start 和分段 supplier_agent_wait（支持联网搜索 web_search/web_fetch，及工作区 list_dir/find_files/search_files/read_file/write_file/edit_file/delete_file/run_command）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -76,7 +75,7 @@ const TOOLS = [
         reasoning: { type: 'string', enum: ['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], description: '可选推理强度。' },
         system: { type: 'string', description: '可选覆盖默认系统提示词。' },
         maxTurns: { type: 'integer', description: '最大工具调用轮次（1-100，默认 30）。' },
-        timeoutMs: { type: 'integer', description: '总超时毫秒数（5000-1200000，默认 300000）。' },
+        timeoutMs: { type: 'integer', description: '总超时毫秒数（5000-1200000，默认 150000）。' },
         includeReasoning: { type: 'boolean', description: '是否返回完整思考流（默认 false）。' },
       },
       required: ['ref', 'task'],
@@ -91,7 +90,7 @@ const TOOLS = [
         sessionId: { type: 'string', description: 'supplier_agent_run 返回的 sessionId。' },
         prompt: { type: 'string', description: '追加指令或返工要求。' },
         maxTurns: { type: 'integer', description: '本轮最大工具轮次（1-100，默认 30）。' },
-        timeoutMs: { type: 'integer', description: '本轮超时毫秒数（5000-1200000，默认 300000）。' },
+        timeoutMs: { type: 'integer', description: '本轮超时毫秒数（5000-1200000，默认 150000）。' },
         includeReasoning: { type: 'boolean', description: '是否返回完整思考流（默认 false）。' },
       },
       required: ['sessionId', 'prompt'],
@@ -140,7 +139,7 @@ const TOOLS = [
       properties: {
         sessionIds: { type: 'array', items: { type: 'string' }, description: '要等待的 sessionId 列表（1-12 个）。' },
         waitAll: { type: 'boolean', description: 'true 等待全部完成（默认），false 任一完成即返回。' },
-        timeoutMs: { type: 'integer', description: '最长等待毫秒数（1000-1200000，默认 300000）。' },
+        timeoutMs: { type: 'integer', description: '最长等待毫秒数（1000-1200000，默认 150000，未完成时对 stillRunningIds 继续等待）。' },
       },
       required: ['sessionIds'],
     },
@@ -173,12 +172,6 @@ const TOOLS = [
   },
 ]
 
-function clampTimeout(ms, fallback = DEFAULT_CALL_TIMEOUT_MS) {
-  const n = Number(ms)
-  if (!Number.isFinite(n)) return fallback
-  return Math.max(5000, Math.min(300_000, Math.floor(n)))
-}
-
 function isFallbackEligible(errText) {
   return /\b(?:429|500|502|503|504)\b|no_available_account|冷却|rate[ _-]?limit|overloaded|timeout|timed out|aborted/i.test(String(errText || ''))
 }
@@ -189,7 +182,7 @@ async function askSingleWithFallback({
   system = '',
   reasoning = '',
   includeReasoning = false,
-  timeoutMs = DEFAULT_CALL_TIMEOUT_MS,
+  timeoutMs,
   autoFallback = true,
   excludeRefs = new Set(),
   providers,
@@ -210,9 +203,10 @@ async function askSingleWithFallback({
     }
   }
 
+  // A fallback shares the original MCP deadline even if the first model was slow.
+  const deadline = AbortSignal.timeout(timeoutMs)
+  const combinedSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
   const runOnce = async targetRef => {
-    const perCallTimeout = AbortSignal.timeout(clampTimeout(timeoutMs))
-    const combinedSignal = signal ? AbortSignal.any([signal, perCallTimeout]) : perCallTimeout
     const t0 = Date.now()
     let fullReasoning = ''
     try {
@@ -247,7 +241,7 @@ async function askSingleWithFallback({
   try {
     return await runOnce(activeRef)
   } catch (err) {
-    if (signal?.aborted) throw err
+    if (combinedSignal.aborted) throw err
     const errMsg = redactText(err?.message || err, providers)
     if (autoFallback && !fallbackFrom && isFallbackEligible(errMsg)) {
       const fb = pickFallbackModel(activeRef, providers, { excludeRefs, storePath: healthStore })
@@ -292,6 +286,9 @@ async function callTool(name, args = {}, { onProgress } = {}) {
       catalog,
     }
   }
+  const callTimeoutMs = name === 'supplier_ask' || name === 'supplier_parallel'
+    ? resolveCallTimeout(args.timeoutMs, loadMixConfig().callTimeoutMs)
+    : undefined
   if (name === 'supplier_ask') {
     const prompt = String(args.prompt || '').trim()
     if (!prompt) throw new Error('prompt 不能为空')
@@ -301,7 +298,7 @@ async function callTool(name, args = {}, { onProgress } = {}) {
       system: String(args.system || ''),
       reasoning: String(args.reasoning || ''),
       includeReasoning: Boolean(args.includeReasoning),
-      timeoutMs: args.timeoutMs,
+      timeoutMs: callTimeoutMs,
       autoFallback: args.autoFallback !== false,
       providers,
       healthStore,
@@ -338,7 +335,7 @@ async function callTool(name, args = {}, { onProgress } = {}) {
           system: String(args.system || ''),
           reasoning: String(args.reasoning || ''),
           includeReasoning,
-          timeoutMs: args.timeoutMs,
+          timeoutMs: callTimeoutMs,
           autoFallback,
           excludeRefs,
           providers,
