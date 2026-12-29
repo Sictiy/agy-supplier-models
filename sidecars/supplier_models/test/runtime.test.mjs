@@ -1276,6 +1276,29 @@ describe('runtime.js DOM, routing, streaming, context, and UX fixes', () => {
     env2.cleanup()
   })
 
+  it('inherits the disk default only on a confirmed empty conversation, respecting native choices (#24)', async () => {
+    const ref = 'p1::glm-5.3'
+    for (const scenario of ['empty', 'native', 'explicit', 'supplier', 'lateHistory', 'unknown']) {
+      const env = createHarness()
+      try {
+        const api = env.sandbox.__agySupplier
+        if (scenario === 'native') env.setFakeSteps([{ type: 'USER_INPUT' }])
+        if (scenario === 'unknown') env.composer.__reactFiber$test = null
+        const hydrate = () => api.hydrateHistory('convA', scenario === 'supplier' ? [{ id: 'old', prompt: 'hello', answer: 'ok' }] : [])
+        if (scenario !== 'lateHistory') hydrate()
+        api.hydrateUiState({ lastSelection: ref, selections: scenario === 'explicit' ? { convA: '' } : {} })
+        if (scenario === 'lateHistory') hydrate()
+        await new Promise(resolve => setTimeout(resolve, 0))
+        const inherit = ['empty', 'lateHistory'].includes(scenario)
+        assert.equal(api.state().selected?.ref, inherit ? ref : undefined, scenario)
+        if (inherit) {
+          assert.equal(env.localStorage.getItem('agySupplierSelection:convA'), ref)
+          assert.equal(env.allBridgeCalls.find(c => c.type === 'saveUiState').selectedRef, ref)
+        }
+      } finally { env.cleanup() }
+    }
+  })
+
   it('auto-detects active project workspace from Redux store and passes payload.cwd (Issue #14)', async () => {
     const env = createHarness()
     const prevFiber = env.composer.__reactFiber$test

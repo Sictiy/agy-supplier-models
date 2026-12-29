@@ -44,6 +44,7 @@
     lastConversationId: '',
     lastSyncedWorkspace: '',
     hydratedConvs: new Set(),
+    emptyHistories: new Set(),
     historySyncTimers: new Map(),
     historyIdsCache: new Map(),
     uiState: { lastSelection: '', selections: {}, reasoning: {} },
@@ -498,6 +499,28 @@
       return null
     } catch { return null }
   }
+  // A missing selection alone can also mean an existing, native-only conversation.
+  async function inheritForEmptyConversation() {
+    const id = conversationId()
+    try {
+      if (state.selected || !state.emptyHistories.has(id) || localStorage.getItem(selectionKeyFor(id)) !== null) return
+      const model = modelByRef(localStorage.getItem(LAST_SELECTION_KEY))
+      if (!model) return
+      const result = await nativeService()?.getCascadeTrajectory?.({ cascadeId: id })
+      const steps = result?.trajectory?.steps
+      if (!Array.isArray(steps) || steps.length || id !== conversationId() || state.selected
+        || localStorage.getItem(selectionKeyFor(id)) !== null || localStorage.getItem(LAST_SELECTION_KEY) !== model.ref
+        || readHistory().length || collectNativeDialog().length || collectDomDialog().length) return
+      localStorage.setItem(selectionKeyFor(id), model.ref)
+      syncUiStateToSidecar({ conversationId: id, selectedRef: model.ref })
+      state.selected = model
+      state.reasoning = loadReasoning(model.ref)
+      applyTrigger()
+      refreshMenu(true)
+      syncComposerGenerating()
+    } catch {} // Unknown trajectory or storage state: leave native routing untouched.
+  }
+
   function loadReasoning(ref) {
     if (!ref) return ''
     try {
@@ -557,12 +580,12 @@
     syncComposerGenerating()
   }
   function clearSupplierSelection() {
-    if (!state.selected && state.pendingReasoning === null) return
     state.selected = null
     state.reasoning = ''
     state.pendingReasoning = null
     try {
-      localStorage.removeItem(selectionKey())
+      if (isLandingRoute()) localStorage.removeItem(selectionKey())
+      else localStorage.setItem(selectionKey(), '') // Explicit native choice, including after restart.
       localStorage.removeItem(LAST_SELECTION_KEY)
     } catch {}
     syncUiStateToSidecar({ conversationId: conversationId(), selectedRef: '', lastSelection: '' })
@@ -2254,6 +2277,7 @@
     state.reasoning = loadReasoning(state.selected?.ref)
     reconcileStalePending(current)
     requestHistoryFromSidecar(current)
+    void inheritForEmptyConversation()
     syncWorkspaceToSidecar()
     applyTrigger()
     refreshMenu(true)
@@ -3091,7 +3115,7 @@
           localStorage.setItem(LAST_SELECTION_KEY, state.uiState.lastSelection)
         }
         for (const [cid, ref] of Object.entries(state.uiState.selections)) {
-          if (ref && !localStorage.getItem(selectionKeyFor(cid))) localStorage.setItem(selectionKeyFor(cid), ref)
+          if (typeof ref === 'string' && localStorage.getItem(selectionKeyFor(cid)) === null) localStorage.setItem(selectionKeyFor(cid), ref)
         }
         for (const [ref, eff] of Object.entries(state.uiState.reasoning)) {
           if (eff && !localStorage.getItem(reasoningKey(ref))) localStorage.setItem(reasoningKey(ref), eff)
@@ -3104,6 +3128,7 @@
         refreshMenu(true)
       }
       requestHistoryFromSidecar(conversationId())
+      void inheritForEmptyConversation()
       return true
     },
     hydrateHistory(convId, diskTurns, selectedRef = '') {
@@ -3130,13 +3155,19 @@
           if (!turn.error && !turn.stopped) turn.error = "连接已中断或页面已刷新，请求未完成"
         }
       }
-      if (merged.length) writeHistory(merged, key, { syncDisk: false })
+      if (merged.length) {
+        state.emptyHistories.delete(targetConvId)
+        writeHistory(merged, key, { syncDisk: false })
+      } else if (Array.isArray(diskTurns)) {
+        state.emptyHistories.add(targetConvId)
+      }
       if (selectedRef) {
         try {
-          if (!localStorage.getItem(selectionKeyFor(targetConvId))) localStorage.setItem(selectionKeyFor(targetConvId), selectedRef)
+          if (localStorage.getItem(selectionKeyFor(targetConvId)) === null) localStorage.setItem(selectionKeyFor(targetConvId), selectedRef)
         } catch {}
       }
       if (targetConvId === conversationId()) {
+        void inheritForEmptyConversation()
         if (!state.selected && selectedRef) {
           state.selected = loadSelection(targetConvId)
           state.reasoning = loadReasoning(state.selected?.ref)
